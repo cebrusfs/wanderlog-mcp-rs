@@ -113,3 +113,36 @@ jobs:
           path: ${{ runner.temp }}/release-assets/*
           if-no-files-found: error
           retention-days: 7
+
+  package_linux:
+    name: Linux x86_64 CLI package
+    needs: [check, client]
+    # Build against the Ubuntu 24.04 glibc baseline on a native x86_64 runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust build tools
+        run: rustup toolchain install stable --profile minimal --component clippy
+      - name: Check the Linux CLI and stdio server
+        run: |
+          cargo clippy -p wanderlog-mcp --all-targets --locked -- -D warnings
+          cargo test -p wanderlog-mcp --locked
+      - name: Build and verify the Linux archive
+        run: TMPDIR="$RUNNER_TEMP" node scripts/package-linux.mjs
+      - name: Stage the archive and checksum
+        run: |
+          mkdir "$RUNNER_TEMP/linux-release-assets"
+          cp "$RUNNER_TEMP"/wanderlog-mcp-linux-packages-*/*.tar.gz "$RUNNER_TEMP/linux-release-assets/"
+          cd "$RUNNER_TEMP/linux-release-assets"
+          sha256sum ./*.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-x86_64
+          path: ${{ runner.temp }}/linux-release-assets/*
+          if-no-files-found: error
+          retention-days: 7

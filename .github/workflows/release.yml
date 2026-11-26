@@ -1,6 +1,6 @@
 name: Release
 
-# Pushing a v<version> tag checks, builds and attests the desktop packages, then drafts a GitHub
+# Pushing a v<version> tag checks, builds and attests the packages, then drafts a GitHub
 # Release. Publishing that draft (a maintainer, in the GitHub UI) publishes the crates.
 # Process and one-time setup: docs/release.md.
 on:
@@ -40,18 +40,29 @@ jobs:
         with:
           name: desktop-macos-arm64
           path: ${{ runner.temp }}/release-assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-x86_64
+          path: ${{ runner.temp }}/linux-release-assets
       - name: Verify the tag names the packaged version
         working-directory: ${{ runner.temp }}/release-assets
         run: |
           test "$RELEASE_TAG" = "$PACKAGE_TAG"
           sha256sum --check SHA256SUMS
+      - name: Verify and stage the Linux archive
+        working-directory: ${{ runner.temp }}/linux-release-assets
+        run: |
+          archive="wanderlog-mcp-${PACKAGE_TAG#v}-linux-x86_64.tar.gz"
+          sha256sum --check SHA256SUMS
+          cp "$archive" "$RUNNER_TEMP/release-assets/"
+          cat SHA256SUMS >> "$RUNNER_TEMP/release-assets/SHA256SUMS"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/release-assets/wanderlog-mcp-*
       - name: Create the draft release
         working-directory: ${{ runner.temp }}/release-assets
         run: |
-          gh release create "$RELEASE_TAG" ./*.mcpb ./*.zip ./SHA256SUMS \
+          gh release create "$RELEASE_TAG" ./*.mcpb ./*.zip ./*.tar.gz ./SHA256SUMS \
             --draft --verify-tag --generate-notes --repo "$GITHUB_REPOSITORY"
 
   crates:
