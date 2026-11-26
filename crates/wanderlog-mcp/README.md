@@ -5,12 +5,13 @@ Local stdio MCP server and CLI that let AI agents read and edit your Wanderlog t
 
 ```sh
 cargo install wanderlog-mcp --locked
-wanderlog-mcp auth login
 wanderlog-mcp serve            # or: serve --read-only
 ```
 
-The session is stored in the macOS Keychain; other platforms read `WANDERLOG_COOKIE`. Edits are
-atomic per call, checked against the trip revision, and guarded against blind retries.
+On macOS, `wanderlog-mcp auth login` stores the session in Keychain. On Linux, supply the session
+through `WANDERLOG_COOKIE` from your runtime's secret manager. Use `wanderlog-mcp auth status`
+to check it. Edits are atomic per call, checked against the trip revision, and guarded against
+blind retries.
 
 Setup for Claude, ChatGPT and Codex, the tool reference and the safety model are in the
 [project README](https://github.com/cebrusfs/wanderlog-mcp-rs#readme). This project is not

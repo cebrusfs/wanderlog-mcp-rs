@@ -3,7 +3,7 @@
 [![CI](https://github.com/cebrusfs/wanderlog-mcp-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/cebrusfs/wanderlog-mcp-rs/actions/workflows/ci.yml)
 [![Coverage](https://codecov.io/gh/cebrusfs/wanderlog-mcp-rs/branch/main/graph/badge.svg)](https://codecov.io/gh/cebrusfs/wanderlog-mcp-rs)
 [![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![macOS](https://img.shields.io/badge/platform-macOS-lightgrey)](#install)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux-lightgrey)](#install)
 
 Connect your AI assistant to [Wanderlog](https://wanderlog.com): browse trips, find places,
 and update itineraries from a conversation. A Rust [MCP](https://modelcontextprotocol.io)
@@ -15,10 +15,10 @@ Use it for your own trips, at human pace; automated use may be against Wanderlog
 
 ## Install
 
-**macOS only.** Authentication uses macOS Keychain. Apple Silicon is verified; CI provides
-`arm64` packages, and local builds use your Mac's architecture (`arm64` or `x64`). Windows and
-Linux are not supported, including when supplying a cookie through an environment variable.
-The [`wanderlog-client`](crates/wanderlog-client) library itself is portable.
+The macOS desktop packages use Keychain and ship for Apple Silicon. Local desktop builds use
+your Mac's architecture (`arm64` or `x64`). The headless Linux package ships for `x86_64` and
+uses an injected session cookie. The [`wanderlog-client`](crates/wanderlog-client) library is
+also tested on Windows.
 
 Choose the setup for your client:
 
@@ -27,6 +27,7 @@ Choose the setup for your client:
 | Claude Desktop Chat | [Install the extension package (recommended)](#desktop-packages-recommended) |
 | ChatGPT desktop | [Install the local plugin package (recommended)](#desktop-packages-recommended) |
 | Claude Code / Codex CLI / IDE extension | [Install with Cargo and register the server](#cli-installation-alternative) |
+| Codex Cloud / Linux stdio | [Install the Linux package and configure a session](docs/linux.md) |
 
 ### Desktop packages (recommended)
 
@@ -131,7 +132,9 @@ Add `--read-only` after `serve` to disable writes. [Sign in](#sign-in), then sta
 
 ## Sign in
 
-With the CLI installed, run these commands in an interactive terminal:
+On Linux, supply a session through `WANDERLOG_COOKIE`. See the [Linux and Codex Cloud setup](docs/linux.md).
+
+On macOS, run these commands in an interactive terminal after installing the CLI:
 
 ```sh
 wanderlog-mcp auth login
@@ -176,7 +179,8 @@ See the [tool reference](docs/tools.md) for supported edits and the safety model
 
 ## Troubleshooting
 
-- **Not logged in:** repeat [Sign in](#sign-in).
+- **Not logged in:** repeat [Sign in](#sign-in). On Linux, renew the injected session and restart
+  the server. See [Linux authentication](docs/linux.md#provide-a-session).
 - **Keychain access prompt:** allow the server to access its stored session; reinstalling can trigger another prompt.
 - **Rate limited:** wait for the reported retry delay, or at least a minute if none is given;
   batch related edits together.
@@ -196,4 +200,4 @@ See the [tool reference](docs/tools.md) for supported edits and the safety model
 ## License
 
 [Apache-2.0](LICENSE). This is an unofficial integration, not affiliated with Wanderlog; see
-[NOTICE](NOTICE). Desktop packages include the license texts of their dependencies.
+[NOTICE](NOTICE). Binary packages include the license texts of their dependencies.

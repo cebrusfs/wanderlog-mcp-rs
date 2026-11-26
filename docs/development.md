@@ -10,8 +10,14 @@ The repository is a Cargo workspace with two crates:
 
 - `crates/wanderlog-client`: REST and ShareDB clients, trip models, rendering, JSON0 and edit
   planning. Callers supply the session; it has no MCP, CLI or credential-store dependency.
-- `crates/wanderlog-mcp`: the stdio MCP server, the CLI and Keychain session storage. It is a
-  binary only; code that wants to talk to Wanderlog builds on `wanderlog-client`.
+- `crates/wanderlog-mcp`: the stdio MCP server, the CLI and session loading from the environment
+  or macOS Keychain. It is a binary only. Code that wants to talk to Wanderlog builds on
+  `wanderlog-client`.
+
+The `auth` module selects the platform's `CredentialStore` and handles environment precedence,
+cookie normalization, and error messages for CLI and MCP callers. Platform adapters implement
+storage operations. The macOS adapter uses Keychain. On Linux, persistent storage is currently
+unsupported, so the environment supplies the session.
 
 - **Reads** use Wanderlog's REST endpoints (trip list, trip, place search/details).
 - **Edits** go through ShareDB, the realtime engine behind Wanderlog's live collaboration: each
@@ -31,6 +37,7 @@ mise run check          # cargo fmt --check, clippy -D warnings, workspace tests
 mise run coverage       # unit/mock LCOV report; requires llvm-tools-preview
 mise run min-rust-check # cargo check of every target on the minimum Rust; needs network
 mise run package        # macOS packages + archive/stdio smoke checks; requires Bun and network
+mise run package-linux  # native Linux x86_64 archive + extracted stdio smoke check
 ```
 
 Unit tests cover the json0 engine, the edit planner (component shapes mirror captured web-client
@@ -76,14 +83,14 @@ contain no trip keys, cookies or trip content.
 
 ### GitHub Actions
 
-**CI** (`.github/workflows/ci.yml`) runs on branch pushes, pull requests, and manual dispatches using a
-macOS runner. It calls `mise run ci` and the Keychain round trip, with no Wanderlog credentials or
-live API tests. A Linux and Windows job checks `wanderlog-client` on its own and fails if MCP, CLI
-or credential crates leak into its dependency tree. Dependency downloads remain available; there
-is no firewall or network sandbox. After checks pass, it runs
-`mise run package` and uploads Apple Silicon `.mcpb`, OpenAI `.zip`, and SHA256 checksums as
-**desktop-macos-arm64** for seven days. See the [README](../README.md#desktop-packages-recommended)
-for downloading and installing these packages.
+**CI** (`.github/workflows/ci.yml`) runs on branch pushes, pull requests, and manual dispatches.
+The macOS runner calls `mise run ci` and tests Keychain with a synthetic account. A separate
+job on Linux and Windows checks `wanderlog-client` on its own and fails if MCP, CLI or credential
+crates leak into its dependency tree. Packaging verifies extracted binaries over stdio without
+calling the Wanderlog API. The two package jobs upload artifacts and SHA256 checksums for seven
+days. **desktop-macos-arm64** carries the Apple Silicon `.mcpb` and OpenAI `.zip`.
+**linux-x86_64** carries the `.tar.gz` built on Ubuntu 24.04 after the Linux CLI/MCP checks pass.
+See the [macOS setup](../README.md#desktop-packages-recommended) and [Linux setup](linux.md).
 
 **Minimum Rust:** every CI job uses the latest stable Rust. `rust-version` in `Cargo.toml` is the
 oldest Rust a release supports, and CI on a release tag also runs `mise run min-rust-check` with

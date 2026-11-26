@@ -26,10 +26,11 @@ Everything before them, the tag and the draft included, can be deleted and redon
    ```
 
 3. **Wait for the draft.** In the Actions tab, the Release run runs the full CI (including the
-   [minimum Rust check](development.md#github-actions)), builds the desktop packages, checks that
-   the tag names the packaged version and that `SHA256SUMS` matches, attests the packages' build
-   provenance, and creates a **draft** release with the `.mcpb`, the OpenAI `.zip` and
-   `SHA256SUMS`. If it fails, see [starting over](#starting-over).
+   [minimum Rust check](development.md#github-actions)), builds the macOS and Linux packages,
+   checks the packaged version against the tag, verifies the artifact checksums and attests
+   the packages' build provenance. It creates a **draft** release with the `.mcpb`, OpenAI
+   `.zip`, Linux `x86_64` `.tar.gz` and a combined `SHA256SUMS`. If it fails, see
+   [starting over](#starting-over).
 4. **Publish the draft.** Review it on the Releases page and click **Publish release**. That
    starts the **Publish crates** job: it publishes `wanderlog-client`, then `wanderlog-mcp`,
    through crates.io Trusted Publishing (a short-lived OIDC token; no stored secret). Versions
