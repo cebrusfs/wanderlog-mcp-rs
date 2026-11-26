@@ -1,4 +1,4 @@
-// License texts of every crate compiled into the wanderlog-mcp binary, for desktop bundles.
+// License texts of every crate compiled into the packaged wanderlog-mcp binary.
 // Fails instead of guessing: a crate without a declared license or license file stops packaging.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

@@ -43,6 +43,10 @@ run = "cargo deny check"
 description = "Build and verify macOS desktop packages in a new temporary directory (requires Bun and network)"
 run = ["bun install --frozen-lockfile", "bun scripts/package.mjs"]
 
+[tasks.package-linux]
+description = "Build and verify a native Linux x86_64 archive in a new temporary directory"
+run = "bun scripts/package-linux.mjs"
+
 [tasks.lint-ci]
 description = "Validate GitHub Actions workflows"
 run = "actionlint"
