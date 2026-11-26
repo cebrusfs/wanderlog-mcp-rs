@@ -449,7 +449,10 @@ impl WanderlogServer {
             return Ok(id);
         }
         let user = session.rest.current_user().await?.ok_or_else(|| {
-            anyhow!("the stored Wanderlog session is not logged in (expired?); run `wanderlog-mcp auth login` or supply a cookie with `auth set`")
+            anyhow!(
+                "the Wanderlog session is not logged in (expired?); {}",
+                crate::auth::setup_hint()
+            )
         })?;
         let id = user
             .get("id")

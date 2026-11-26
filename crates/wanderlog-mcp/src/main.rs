@@ -37,7 +37,7 @@ enum Command {
         #[arg(long)]
         read_only: bool,
     },
-    /// Manage the Wanderlog session cookie kept in the OS credential store.
+    /// Check the Wanderlog session or manage its OS credential store entry.
     Auth {
         #[command(subcommand)]
         action: AuthAction,
@@ -55,13 +55,13 @@ enum Command {
 
 #[derive(Subcommand)]
 enum AuthAction {
-    /// Log in with your Wanderlog email and password, then store the verified session cookie.
+    /// Log in with email and password, then save the verified session to the OS credential store.
     Login,
-    /// Read the `connect.sid` cookie value from stdin, verify it logs in, then store it.
+    /// Read `connect.sid` from stdin, verify it, and save it to the OS credential store.
     Set,
     /// Check whether a working session is configured.
     Status,
-    /// Delete the stored cookie.
+    /// Delete the cookie from the OS credential store.
     Clear,
 }
 
@@ -110,6 +110,7 @@ async fn main() -> Result<()> {
 }
 
 async fn auth_login() -> Result<()> {
+    let store = auth::require_persistent_store()?;
     ensure!(
         std::io::stdin().is_terminal(),
         "run `wanderlog-mcp auth login` in an interactive terminal; password input is hidden"
@@ -124,7 +125,7 @@ async fn auth_login() -> Result<()> {
             .context("cannot read a hidden password from this terminal")?;
         Rest::login(&email, &password).await?
     };
-    auth::store(&cookie)?;
+    auth::save(store, &cookie)?;
     println!(
         "Saved to the OS credential store. Logged in as {}.",
         username(&user)
@@ -133,8 +134,10 @@ async fn auth_login() -> Result<()> {
 }
 
 async fn auth_set() -> Result<()> {
+    let store = auth::require_persistent_store()?;
     let interactive = std::io::stdin().is_terminal();
     let raw = if interactive {
+        #[cfg(target_os = "macos")]
         eprintln!("Tip: `pbpaste | wanderlog-mcp auth set` also works.");
         // rpassword reads from the TTY with echo off and errors out if it cannot hide the input,
         // so the cookie is never shown on screen.
@@ -142,7 +145,7 @@ async fn auth_set() -> Result<()> {
             "Paste the value of the wanderlog.com `connect.sid` cookie (hidden): ",
         )
         .context(
-            "cannot read a hidden value from this terminal; use `pbpaste | wanderlog-mcp auth set`",
+            "cannot read a hidden value from this terminal; pass the cookie through stdin instead",
         )?
     } else {
         let mut buf = String::new();
@@ -154,11 +157,12 @@ async fn auth_set() -> Result<()> {
         .current_user()
         .await?
         .context("Wanderlog does not accept this cookie as a logged-in session (wrong value, or logged out?)")?;
-    auth::store(&cookie)?;
+    auth::save(store, &cookie)?;
     println!(
         "Saved to the OS credential store. Logged in as {}.",
         username(&user)
     );
+    #[cfg(target_os = "macos")]
     println!("The cookie is probably still on your clipboard: clear it with `pbcopy < /dev/null`.");
     Ok(())
 }
@@ -173,7 +177,7 @@ async fn auth_status() -> Result<()> {
     };
     let from = match source {
         auth::Source::Env => format!("the {} environment variable", auth::ENV_VAR),
-        auth::Source::Keychain => "the OS credential store".to_owned(),
+        auth::Source::Stored => "the OS credential store".to_owned(),
     };
     match Rest::new(&cookie)?.current_user().await? {
         Some(user) => println!(
@@ -181,7 +185,8 @@ async fn auth_status() -> Result<()> {
             username(&user)
         ),
         None => println!(
-            "The session from {from} is no longer logged in. Run `wanderlog-mcp auth login` or supply a fresh cookie with `auth set`."
+            "The session from {from} is no longer logged in; {}.",
+            auth::setup_hint()
         ),
     }
     Ok(())

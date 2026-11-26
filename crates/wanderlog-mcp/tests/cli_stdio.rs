@@ -15,11 +15,16 @@ fn command() -> Command {
 }
 #[tokio::test]
 async fn cli_help_errors_and_auth_work_without_credentials_or_terminal() {
+    let (login_error, set_error, set_input) = if cfg!(target_os = "macos") {
+        ("interactive terminal", "cookie", "bad\ncookie")
+    } else {
+        ("WANDERLOG_COOKIE", "WANDERLOG_COOKIE", "")
+    };
     for (args, input, success, expected) in [
         (vec!["--help"], "", true, "serve"),
         (vec!["--version"], "", true, env!("CARGO_PKG_VERSION")),
-        (vec!["auth", "login"], "", false, "interactive terminal"),
-        (vec!["auth", "set"], "bad\ncookie", false, "cookie"),
+        (vec!["auth", "login"], "", false, login_error),
+        (vec!["auth", "set"], set_input, false, set_error),
         (vec!["auth", "status"], "", true, "Not configured"),
         (vec!["trips"], "", false, "cookie"),
         (vec!["show", "1", "--full"], "", false, "cookie"),
@@ -58,6 +63,27 @@ async fn cli_help_errors_and_auth_work_without_credentials_or_terminal() {
         assert!(output.status.success());
         assert!(String::from_utf8_lossy(&output.stdout).contains("No stored session"));
     }
+}
+#[cfg(unix)]
+#[tokio::test]
+async fn non_unicode_cookie_fails_without_exposing_the_value() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let output = command()
+        .args(["auth", "status"])
+        .env(
+            "WANDERLOG_COOKIE",
+            OsStr::from_bytes(b"synthetic-cookie\xff"),
+        )
+        .output()
+        .await
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("WANDERLOG_COOKIE must contain a valid session cookie"));
+    assert!(!stdout.contains("synthetic-cookie"));
+    assert!(output.stderr.is_empty());
 }
 async fn send(stdin: &mut tokio::process::ChildStdin, body: Value) {
     stdin.write_all(format!("{}\n",json!({"jsonrpc":"2.0", "id":body["id"],"method":body["method"],"params":body["params"]})).as_bytes()).await.unwrap();
