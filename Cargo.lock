@@ -2509,7 +2509,7 @@ dependencies = [
 
 [[package]]
 name = "wanderlog-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -2528,7 +2528,7 @@ dependencies = [
 
 [[package]]
 name = "wanderlog-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
