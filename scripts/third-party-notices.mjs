@@ -17,10 +17,11 @@ const OVERRIDE_SHA256 = new Map([
 ]);
 const LICENSE_FILE = /^(LICEN[CS]E|COPYING|NOTICE)/i;
 
-export function thirdPartyNotices(repo, target, root = "wanderlog-mcp") {
+export function thirdPartyNotices(repo, target, root = "wanderlog-mcp", features = []) {
   const result = spawnSync(
     "cargo",
-    ["metadata", "--locked", "--format-version", "1", "--filter-platform", target],
+    ["metadata", "--locked", "--format-version", "1", "--filter-platform", target,
+      ...(features.length ? ["--features", features.join(",")] : [])],
     { cwd: repo, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
   );
   if (result.error) throw result.error;

@@ -14,9 +14,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::render::{self, Options};
+#[cfg(not(target_family = "wasm"))]
 use crate::rest::Rest;
 use crate::trip::{self, blocks, delta_text, id_of, sections, str_of};
 use crate::{dates, json0};
+
+mod places;
+pub use places::{PlaceNeeds, place_batches, place_needs, valid_place, valid_place_id};
 
 /// Most edits accepted in one batch.
 pub const MAX_EDITS: usize = 100;
@@ -162,9 +166,14 @@ pub struct PlaceInfo {
 }
 
 impl PlaceInfo {
-    /// The place's Google place_id.
+    /// The place's Google ID, provided its details have an unambiguous ID and a nonblank name.
     pub fn id(&self) -> Option<&str> {
-        str_of(&self.details, "place_id").or_else(|| str_of(&self.details, "placeId"))
+        places::named_place_id(&self.details)
+    }
+
+    /// Check a cache entry against its key, including places saved in trip blocks.
+    pub fn valid_for(&self, id: &str) -> bool {
+        self.id() == Some(id)
     }
 
     /// Keep only place data and photo keys, never a source trip's notes or booking information.
@@ -184,11 +193,7 @@ impl PlaceInfo {
                 .collect(),
             photos_loaded: block.get("imageKeys").is_some_and(Value::is_array),
         };
-        if info.id().is_none_or(|id| id.trim().is_empty())
-            || str_of(&info.details, "name").is_none()
-        {
-            return None;
-        }
+        info.id()?;
         Some(info)
     }
 }
@@ -263,38 +268,32 @@ pub fn check_batch(edits: &[Edit]) -> Result<()> {
 
 /// Resolve missing IDs in small sequential batches. Save each successful response immediately,
 /// so a later failure does not discard progress. The caller serialises access to `known`.
+#[cfg(not(target_family = "wasm"))]
 pub async fn prefetch_places(
     rest: &Rest,
     edits: &[Edit],
     known: &mut HashMap<String, PlaceInfo>,
     mut resolved: HashMap<PlaceKey, PlaceInfo>,
 ) -> Result<HashMap<PlaceKey, PlaceInfo>> {
-    check_batch(edits)?;
-    let mut wanted: Vec<String> = Vec::new();
-    for edit in edits.iter().filter(|e| e.op == EditOp::AddPlace) {
-        if let PlaceKey::Id(id) = edit.place_key()? {
-            if !wanted.contains(&id) {
-                wanted.push(id);
-            }
-        } else {
-            ensure!(
-                resolved.contains_key(&edit.place_key()?),
-                "source place has not been resolved"
-            );
+    let needs = place_needs(edits)?;
+    for edit in edits.iter().filter(|e| e.source.is_some()) {
+        ensure!(
+            resolved
+                .get(&edit.place_key()?)
+                .and_then(PlaceInfo::id)
+                .is_some(),
+            "source place has not been resolved"
+        );
+    }
+    // Remove invalid hits so a partial batch response cannot fall back to stale data.
+    for id in &needs.ids {
+        if known.get(id).is_some_and(|info| !info.valid_for(id)) {
+            known.remove(id);
         }
     }
-    let missing: Vec<String> = wanted
-        .iter()
-        .filter(|id| !known.contains_key(*id))
-        .cloned()
-        .collect();
-    // Five is our conservative request size, not a claimed server limit.
-    for ids in missing.chunks(5) {
-        for details in rest.multiple_place_details(ids).await? {
-            if let Some(id) =
-                str_of(&details, "place_id").filter(|id| ids.iter().any(|wanted| wanted == id))
-                && str_of(&details, "name").is_some_and(|name| !name.trim().is_empty())
-            {
+    for ids in place_batches(&needs.ids, |id| known.contains_key(id)) {
+        for details in rest.multiple_place_details(&ids).await? {
+            if let Some(id) = valid_place_id(&ids, &details) {
                 known.insert(
                     id.to_owned(),
                     PlaceInfo {
@@ -316,17 +315,15 @@ pub async fn prefetch_places(
             absent.join(", ")
         );
     }
-    for id in wanted {
+    for id in needs.ids {
         resolved.insert(PlaceKey::Id(id.clone()), known[&id].clone());
     }
     for edit in edits.iter().filter(|e| e.op == EditOp::AddPlace) {
         let key = edit.place_key()?;
         let info = resolved.get_mut(&key).context("place data unavailable")?;
         if !info.photos_loaded
-            && let Some(cached) = info
-                .id()
-                .and_then(|id| known.get(id))
-                .filter(|p| p.photos_loaded)
+            && let Some(id) = info.id()
+            && let Some(cached) = known.get(id).filter(|p| p.photos_loaded && p.valid_for(id))
         {
             info.image_keys.clone_from(&cached.image_keys);
             info.photos_loaded = true;
@@ -475,6 +472,17 @@ impl Step<'_> {
             .places
             .get(&key)
             .ok_or_else(|| anyhow!("place data could not be resolved"))?;
+        let actual = info
+            .id()
+            .context("place details require a nonblank ID and name")?;
+        if let PlaceKey::Id(requested) = &key {
+            ensure!(
+                actual == requested,
+                "requested place_id {} but received {}. Search again and select the intended place",
+                render::field(requested),
+                render::field(actual)
+            );
+        }
         let id = new_id(ids, self.rng);
         let mut block = json!({
             "id": id, "type": "place", "place": info.details,

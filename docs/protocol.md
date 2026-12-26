@@ -81,17 +81,33 @@ autocomplete; both returned matching `place_id` values. Its objects included `na
 `formatted_address`, `geometry.location`, `types`, ratings, hours, website and `photo_urls`, matching
 the single-details representation. No session cookie, trip key or account response is stored here.
 
-The client resolves cache misses in sequential batches of five. That is a conservative client
-choice; the server's maximum batch size and quota accounting are unknown. Missing IDs cause a
-pre-write failure, retaining successful results. A bulk failure never falls back to a burst of
-individual requests.
+On 2026-12-18, a review of the [web search UI](https://itin-compiled.azureedge.net/cf1d1d27/compiled/6319.main.42e3060c60950a.js)
+and [Places client](https://itin-compiled.azureedge.net/cf1d1d27/compiled/8388.main.bb49bff82e9f88.js)
+found one input per autocomplete request. The web client can fetch details for multiple
+known IDs. We found no equivalent request for multiple independent text queries.
+
+For `search_places_batch`, Rust checks the login cache and builds up to two requests
+immediately before each round. This picks up results saved while earlier requests
+were in flight. A failed round keeps successful results and stops the batch. The
+autocomplete session UUID rotates on the first miss after 175 seconds, including
+between rounds. An explicit trip read takes precedence over a delayed location
+lookup started by a search.
+
+For place details, Rust groups missing IDs into sequential requests with up to ten IDs and
+a budget of 2,000 URL-encoded query bytes including keys and language. A single ID exceeding
+the budget travels alone. These are local scheduling choices tested with loopback fixtures.
+The server's maximum batch size and quota accounting are unknown. Missing IDs cause a
+pre-write failure, retaining successful results. A bulk failure never falls back to a burst
+of individual requests. Both single and bulk responses must contain the requested
+`place_id` and a nonblank name. Cached entries are checked again before insertion.
+Saved trip blocks may also use `placeId`. Conflicting IDs are rejected.
 
 The [web client's copy helper](https://itin-compiled.azureedge.net/7dc4f271/compiled/2864.main.f6aa6434d09e11.js)
 clones existing blocks and emits JSON0 insertions without calling place details. Its
 [block factory](https://itin-compiled.azureedge.net/7dc4f271/compiled/70.main.9764172e4f181d.js)
 does not require `imageKeys`. This crate reuses only the place payload and photo keys, and creates
 the rest of the destination block independently. User-facing source and photo semantics are in
-the [edit tool guide](tools.md#tools).
+the [edit tool guide](tools.md#edit-operations).
 
 Arbitrary external or custom minimal place payloads have not been validated through a live write
 and are not accepted as tool input. This investigation performed no itinerary writes or quota

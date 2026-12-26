@@ -8,7 +8,11 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::clock::{Clock, SystemClock};
 use crate::errors::{AuthenticationFailed, OutcomeUnknown};
+use crate::rate::Cooldown;
+pub use crate::rate::RateLimited;
+use crate::search::{self, Lookup, uuid_v4};
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use futures_util::future::join_all;
 use reqwest::header::{ACCEPT, COOKIE, HeaderMap, HeaderValue, ORIGIN, SET_COOKIE};
 use reqwest::{RequestBuilder, StatusCode};
 use serde_json::{Value, json};
@@ -20,64 +24,17 @@ pub const BASE: &str = "https://wanderlog.com";
 #[derive(Clone)]
 pub struct Rest {
     http: reqwest::Client,
-    cooldown: Arc<Mutex<Option<Cooldown>>>,
+    cooldown: Arc<Mutex<Cooldown<Instant>>>,
     base: String,
     cookie: String,
     clock: Arc<dyn Clock>,
 }
 
-#[derive(Clone, Copy)]
-struct Cooldown {
-    started: Instant,
-    seconds: u64,
-    retry_after_seconds: Option<u64>,
-}
-
-/// A local cooldown or an HTTP 429; no request is automatically replayed.
-#[derive(Debug)]
-pub struct RateLimited {
-    /// The server's `Retry-After`, if it sent a valid one.
-    pub retry_after_seconds: Option<u64>,
-    /// How long to wait before the next request.
-    pub retry_in_seconds: u64,
-}
-
-impl std::fmt::Display for RateLimited {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "Wanderlog rate limited the request (HTTP 429); retry in {} seconds",
-            self.retry_in_seconds
-        )
-    }
-}
-
-impl std::error::Error for RateLimited {}
-
 fn rate_limit_at(headers: &HeaderMap, now: SystemTime) -> RateLimited {
-    let retry_after_seconds = headers
+    let header = headers
         .get(reqwest::header::RETRY_AFTER)
-        .and_then(|header| header.to_str().ok())
-        .and_then(|value| {
-            let value = value.trim();
-            if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
-                Some(value.parse::<u64>().unwrap_or(u64::MAX))
-            } else {
-                httpdate::parse_http_date(value).ok().map(|date| {
-                    date.duration_since(now)
-                        .map(|duration| {
-                            duration
-                                .as_secs()
-                                .saturating_add(u64::from(duration.subsec_nanos() > 0))
-                        })
-                        .unwrap_or(0)
-                })
-            }
-        });
-    RateLimited {
-        retry_after_seconds,
-        retry_in_seconds: retry_after_seconds.unwrap_or(60),
-    }
+        .and_then(|h| h.to_str().ok());
+    RateLimited::from_header(header, now)
 }
 
 /// A trip the account can open, from the home listing.
@@ -138,7 +95,7 @@ impl Rest {
                 (!cookie.is_empty()).then_some(cookie.as_str()),
                 is_loopback(&url),
             )?,
-            cooldown: Arc::new(Mutex::new(None)),
+            cooldown: Arc::default(),
             base: url.as_str().trim_end_matches('/').to_owned(),
             cookie,
             clock: Arc::new(SystemClock),
@@ -234,26 +191,15 @@ impl Rest {
         Ok((cookie, user.clone()))
     }
 
+    /// Current cooldown shared by all REST endpoints and clones of this login.
+    pub fn active_rate_limit(&self) -> Option<RateLimited> {
+        let mut cooldown = self.cooldown.lock().unwrap_or_else(|e| e.into_inner());
+        cooldown.remaining(self.clock.now())
+    }
+
     async fn call(&self, request: RequestBuilder, what: &str) -> Result<Value> {
-        // All REST endpoints share this cooldown, including writes, so clones cannot
-        // continue hammering the account after one endpoint reports a limit.
-        {
-            let mut cooldown = self.cooldown.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(active) = *cooldown {
-                let elapsed = self
-                    .clock
-                    .now()
-                    .saturating_duration_since(active.started)
-                    .as_secs();
-                if elapsed < active.seconds {
-                    return Err(RateLimited {
-                        retry_after_seconds: active.retry_after_seconds,
-                        retry_in_seconds: active.seconds - elapsed,
-                    }
-                    .into());
-                }
-                *cooldown = None;
-            }
+        if let Some(limit) = self.active_rate_limit() {
+            return Err(limit.into());
         }
         let request = request
             .build()
@@ -288,21 +234,7 @@ impl Rest {
         if status == StatusCode::TOO_MANY_REQUESTS {
             let error = rate_limit_at(response.headers(), self.clock.system_time());
             let mut cooldown = self.cooldown.lock().unwrap_or_else(|e| e.into_inner());
-            let now = self.clock.now();
-            let next = Cooldown {
-                started: now,
-                seconds: error.retry_in_seconds,
-                retry_after_seconds: error.retry_after_seconds,
-            };
-            // Concurrent responses may extend a cooldown but never shorten it.
-            if cooldown.is_none_or(|active| {
-                active
-                    .seconds
-                    .saturating_sub(now.saturating_duration_since(active.started).as_secs())
-                    <= next.seconds
-            }) {
-                *cooldown = Some(next);
-            }
+            cooldown.record(self.clock.now(), error);
             return Err(error.into());
         }
         if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
@@ -428,18 +360,31 @@ impl Rest {
         input: &str,
         near: Option<(f64, f64, f64)>,
     ) -> Result<Vec<Value>> {
-        // location and radius are both required; they only bias results, so without a trip a
-        // small circle at 0,0 acts as "no preference" (verified to still find places worldwide).
-        let (latitude, longitude, radius) = near.unwrap_or((0.0, 0.0, 50_000.0));
-        let request = json!({
-            "input": input, "sessiontoken": uuid_v4(), "language": "en",
-            "location": {"longitude": longitude, "latitude": latitude}, "radius": radius,
-        })
-        .to_string();
+        let request = search::request(input, near, &uuid_v4());
+        self.autocomplete_request(&request).await
+    }
+
+    /// Run one [search plan](search::SearchPlan) round concurrently. Wait for every
+    /// reply and return per-lookup results in input order, including any errors.
+    pub async fn autocomplete_round(&self, round: &[Lookup]) -> Result<Vec<Result<Vec<Value>>>> {
+        ensure!(
+            round.len() <= search::ROUND_SIZE,
+            "autocomplete round exceeds {} requests",
+            search::ROUND_SIZE
+        );
+        Ok(join_all(
+            round
+                .iter()
+                .map(|lookup| self.autocomplete_request(&lookup.request)),
+        )
+        .await)
+    }
+
+    async fn autocomplete_request(&self, request: &str) -> Result<Vec<Value>> {
         let body = self
             .get(
                 "/api/placesAPI/autocomplete/v2",
-                &[("request", &request)],
+                &[("request", request)],
                 "search places",
             )
             .await?;
@@ -447,8 +392,8 @@ impl Rest {
         Ok(body
             .get("data")
             .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
+            .context("search places: invalid autocomplete response")?
+            .iter()
             .filter(|p| {
                 p.get("place_id")
                     .and_then(Value::as_str)
@@ -464,10 +409,20 @@ impl Rest {
         let body = self
             .get("/api/placesAPI/getPlaceDetails/v2", &query, "place details")
             .await?;
-        body.get("data")
-            .filter(|d| d.is_object())
-            .cloned()
-            .ok_or_else(|| anyhow!("place details: nothing found for {place_id}"))
+        let details = body.get("data").filter(|d| d.is_object()).ok_or_else(|| {
+            anyhow!(
+                "place details: nothing found for {}",
+                crate::render::field(place_id)
+            )
+        })?;
+        ensure!(
+            crate::edit::valid_place(place_id, details),
+            "place details: invalid ID or name (requested place_id {}, received {}). \
+             Search again and select the intended place",
+            crate::render::field(place_id),
+            crate::render::field(details["place_id"].as_str().unwrap_or("?"))
+        );
+        Ok(details.clone())
     }
 
     /// Batch Google-style details; the caller owns chunking and partial results.
@@ -622,22 +577,6 @@ pub(crate) fn encode_segment(s: &str) -> String {
         }
     }
     out
-}
-
-/// Random RFC 4122 v4 UUID (the autocomplete session token format the web client uses).
-fn uuid_v4() -> String {
-    let mut b: [u8; 16] = rand::random();
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    )
 }
 
 pub(crate) fn is_loopback(url: &reqwest::Url) -> bool {

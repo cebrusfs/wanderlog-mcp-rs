@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(not(target_family = "wasm"))]
 use crate::rest::tests::{login_server, response};
 use crate::trip::{fixture, is_day};
 
@@ -43,9 +44,114 @@ fn place_edits(ids: &[&str]) -> Vec<Edit> {
         .collect()
 }
 
+#[test]
+fn place_needs_collects_distinct_ids_photos_and_source_trips_in_order() {
+    let edits: Vec<Edit> = serde_json::from_value(json!([
+        {"op":"add_place","place_id":" P2 "},
+        {"op":"add_place","source":{"trip_id":4,"block":"b:2"},"include_photos":true},
+        {"op":"add_note","text":"note"},
+        {"op":"add_place","place_id":"P1","include_photos":true},
+        {"op":"add_place","source":{"trip_id":3,"block":"b:1"}},
+        {"op":"add_place","source":{"trip_id":4,"block":"b:6"}},
+        {"op":"add_place","place_id":"P2","include_photos":true},
+        {"op":"add_place","place_id":"P1","include_photos":true},
+        {"op":"add_place","place_id":"P3","include_photos":false}
+    ]))
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(place_needs(&edits).unwrap()).unwrap(),
+        json!({"ids":["P2","P1","P3"],"photo_ids":["P1","P2"],"source_trip_ids":[4,3]})
+    );
+    assert!(place_needs(&[]).is_err());
+    assert!(place_needs(&place_edits(&[" "])).is_err());
+}
+
+#[test]
+fn place_batches_only_request_distinct_misses_in_groups_of_at_most_ten() {
+    let mut ids: Vec<_> = (0..22).map(|n| format!("P{n}")).collect();
+    ids.push("P2".into());
+    assert!(place_batches(&ids, |_| true).is_empty());
+    let batches = place_batches(&ids, |id| id == "P0");
+    assert_eq!(batches, [&ids[1..11], &ids[11..21], &ids[21..22]]);
+}
+
+#[test]
+fn place_batches_account_for_encoded_parameters_and_isolate_oversized_ids() {
+    let ids: Vec<_> = (0..12).map(|n| format!("{n:0300}")).collect();
+    assert_eq!(place_batches(&ids, |_| false), [&ids[..6], &ids[6..]]);
+
+    // 11 bytes for language=en, 16 per parameter prefix and 17 for the escaped suffix.
+    let mut exact = ["x".repeat(1_940), "東 /.-_*".to_owned()];
+    assert_eq!(place_batches(&exact, |_| false), [exact.as_slice()]);
+    exact[0].push('x');
+    assert_eq!(place_batches(&exact, |_| false), [&exact[..1], &exact[1..]]);
+
+    let long = ["P1".to_owned(), "y".repeat(2_000), "P3".to_owned()];
+    assert_eq!(
+        place_batches(&long, |_| false),
+        [&long[..1], &long[1..2], &long[2..]]
+    );
+}
+
+#[test]
+fn place_responses_require_a_requested_id_and_nonblank_name() {
+    let ids = ["P1".to_owned()];
+    let good = json!({"place_id":"P1","name":"One"});
+    assert!(valid_place("P1", &good));
+    assert_eq!(valid_place_id(&ids, &good), Some("P1"));
+    for bad in [
+        json!(null),
+        json!({"place_id":"P1"}),
+        json!({"place_id":"P1","name":" \t "}),
+        json!({"place_id":"P1","name":1}),
+        json!({"place_id":"P2","name":"Two"}),
+        json!({"placeId":"P1","name":"Saved place"}),
+        json!({"place_id":"P1","placeId":"P2","name":"Conflicting IDs"}),
+        json!({"name":"No id"}),
+    ] {
+        assert!(!valid_place("P1", &bad));
+        assert!(valid_place_id(&ids, &bad).is_none());
+    }
+}
+
+#[test]
+fn plan_rechecks_prefetched_places_and_accepts_saved_place_ids() {
+    let doc = fixture::doc();
+    let edits = place_edits(&[" P1 "]);
+    let plan_with = |info| {
+        let places = HashMap::from([(PlaceKey::Id("P1".into()), info)]);
+        plan(
+            &doc,
+            &edits,
+            &PlanContext {
+                user_id: 7,
+                places: &places,
+            },
+        )
+    };
+    for details in [
+        json!({"place_id":"P2","name":"Wrong place"}),
+        json!({"placeId":"P2","name":"Wrong saved place"}),
+        json!({"place_id":"P1","placeId":"P2","name":"Conflicting IDs"}),
+        json!({"place_id":"P1","name":"  "}),
+        json!({"name":"No ID"}),
+    ] {
+        let info = PlaceInfo {
+            details,
+            image_keys: vec![],
+            photos_loaded: false,
+        };
+        assert!(plan_with(info).is_err());
+    }
+    let saved = json!({"type":"place","place":{"placeId":"P1","name":"One"}});
+    let planned = plan_with(PlaceInfo::from_block(&saved).unwrap()).unwrap();
+    assert_eq!(planned.components[0]["li"]["place"], saved["place"]);
+}
+
+#[cfg(not(target_family = "wasm"))]
 #[tokio::test]
 async fn partial_batches_survive_rate_limiting_and_retry_only_missing_ids() {
-    let first: Vec<Value> = (1..=5)
+    let first: Vec<Value> = (1..=10)
         .map(|id| json!({"place_id":format!("P{id}"), "name":"Place"}))
         .collect();
     let (base, requests) = login_server(vec![
@@ -62,22 +168,24 @@ async fn partial_batches_survive_rate_limiting_and_retry_only_missing_ids() {
         response(
             "200 OK",
             "",
-            r#"{"success":true,"data":[{"place_id":"P6","name":"Six"}]}"#,
+            r#"{"success":true,"data":[{"place_id":"P11","name":"Eleven"}]}"#,
         ),
     ])
     .await;
     let rest = Rest::for_test(&base).unwrap();
-    let edits = place_edits(&["P1", "P2", "P3", "P4", "P5", "P6", "P1"]);
+    let edits = place_edits(&[
+        "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P1",
+    ]);
     let mut cache = HashMap::new();
     let error = prefetch_places(&rest, &edits, &mut cache, HashMap::new())
         .await
         .unwrap_err();
     assert!(error.downcast_ref::<crate::rest::RateLimited>().is_some());
-    assert_eq!(cache.len(), 5);
+    assert_eq!(cache.len(), 10);
     let resolved = prefetch_places(&rest, &edits, &mut cache, HashMap::new())
         .await
         .unwrap();
-    assert_eq!(resolved.len(), 6);
+    assert_eq!(resolved.len(), 11);
     let requests = requests.await.unwrap();
     assert_eq!(requests.len(), 3);
     assert!(
@@ -85,18 +193,24 @@ async fn partial_batches_survive_rate_limiting_and_retry_only_missing_ids() {
             .iter()
             .all(|request| request.starts_with("GET /api/placesAPI/getMultiplePlaceDetails?"))
     );
-    assert_eq!(requests[0].matches("placeIds%5B%5D=").count(), 5);
+    assert_eq!(requests[0].matches("placeIds%5B%5D=").count(), 10);
     for request in &requests[1..] {
-        assert!(request.contains("placeIds%5B%5D=P6"));
-        assert!(!request.contains("=P1"));
+        assert!(request.contains("placeIds%5B%5D=P11"));
+        assert_eq!(request.matches("placeIds%5B%5D=").count(), 1);
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[tokio::test]
 async fn missing_bulk_entries_keep_successes_without_silent_fallback() {
     let (base, requests) = login_server(vec![response("200 OK", "",
             r#"{"success":true,"data":[{"place_id":"P1","name":"One"},null,{"place_id":"P2"},{"place_id":"UNREQUESTED","name":"Other"}]}"#)]).await;
-    let mut cache = HashMap::new();
+    // A malformed cache hit must trigger a lookup and cannot stand in for the missing P2.
+    let stale = PlaceInfo::from_block(&json!({
+        "type":"place","place":{"place_id":"P3","name":"Three"},"imageKeys":["wrong"]
+    }))
+    .unwrap();
+    let mut cache = HashMap::from([("P2".to_owned(), stale)]);
     let error = prefetch_places(
         &Rest::for_test(&base).unwrap(),
         &place_edits(&["P1", "P2"]),
@@ -108,9 +222,12 @@ async fn missing_bulk_entries_keep_successes_without_silent_fallback() {
     assert!(error.to_string().contains("missing for P2"));
     assert_eq!(cache.len(), 1);
     assert!(cache.contains_key("P1"));
-    assert_eq!(requests.await.unwrap().len(), 1);
+    let requests = requests.await.unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].contains("placeIds%5B%5D=P2"));
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[tokio::test]
 async fn photos_are_explicit_and_retained_for_preview_apply_reuse() {
     let (base, requests) = login_server(vec![
@@ -142,6 +259,7 @@ async fn photos_are_explicit_and_retained_for_preview_apply_reuse() {
     assert!(requests[1].starts_with("POST /api/placePhotos/P1 "));
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[tokio::test]
 async fn source_photos_survive_a_later_failure_and_fresh_source_reads() {
     let (base, requests) = login_server(vec![
@@ -184,6 +302,7 @@ async fn source_photos_survive_a_later_failure_and_fresh_source_reads() {
     );
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[tokio::test]
 async fn malformed_photo_results_keep_details_and_do_not_mark_photos_loaded() {
     for data in [json!(null), json!(["valid", 123])] {
@@ -224,6 +343,9 @@ fn source_places_preserve_place_data_but_not_private_block_fields() {
     let mut doc = fixture::doc();
     doc["overallVersion"] = json!(8);
     let block = &mut doc["itinerary"]["sections"][1]["blocks"][0];
+    let place = block["place"].as_object_mut().unwrap();
+    let id = place.remove("place_id").unwrap();
+    place.insert("placeId".into(), id);
     block["imageKeys"] = json!(["photo"]);
     block["attachments"] = json!([{"secret":"reservation"}]);
     let original = block.clone();

@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS wanderlog_sessions (
+  owner TEXT PRIMARY KEY,
+  sealed TEXT NOT NULL,
+  stamp TEXT NOT NULL,
+  saved INTEGER NOT NULL,
+  edits INTEGER NOT NULL DEFAULT 0,
+  creation INTEGER NOT NULL DEFAULT 0,
+  lease TEXT,
+  lease_until INTEGER NOT NULL DEFAULT 0,
+  last_create INTEGER NOT NULL DEFAULT 0
+);

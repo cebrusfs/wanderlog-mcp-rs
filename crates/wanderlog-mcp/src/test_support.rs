@@ -7,6 +7,33 @@ pub(crate) fn response(status: &str, headers: &str, body: &str) -> String {
     )
 }
 
+pub(crate) async fn accept_request(
+    listener: &tokio::net::TcpListener,
+) -> (tokio::net::TcpStream, String) {
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let mut request = Vec::new();
+    loop {
+        let mut buf = [0; 1024];
+        let n = stream.read(&mut buf).await.unwrap();
+        assert!(n > 0, "client closed before completing the request");
+        request.extend_from_slice(&buf[..n]);
+        let Some(end) = request.windows(4).position(|b| b == b"\r\n\r\n") else {
+            continue;
+        };
+        let headers = std::str::from_utf8(&request[..end]).unwrap();
+        let length = headers
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            .map(|(_, value)| value.trim().parse::<usize>().unwrap())
+            .unwrap_or(0);
+        if request.len() >= end + 4 + length {
+            break;
+        }
+    }
+    (stream, String::from_utf8(request).unwrap())
+}
+
 pub(crate) async fn login_server(
     responses: Vec<String>,
 ) -> (String, tokio::task::JoinHandle<Vec<String>>) {
@@ -16,28 +43,8 @@ pub(crate) async fn login_server(
         tokio::time::timeout(Duration::from_secs(5), async move {
             let mut requests = Vec::new();
             for response in responses {
-                let (mut stream, _) = listener.accept().await.unwrap();
-                let mut request = Vec::new();
-                loop {
-                    let mut buf = [0; 1024];
-                    let n = stream.read(&mut buf).await.unwrap();
-                    assert!(n > 0, "client closed before completing the request");
-                    request.extend_from_slice(&buf[..n]);
-                    let Some(end) = request.windows(4).position(|b| b == b"\r\n\r\n") else {
-                        continue;
-                    };
-                    let headers = std::str::from_utf8(&request[..end]).unwrap();
-                    let length = headers
-                        .lines()
-                        .filter_map(|line| line.split_once(':'))
-                        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
-                        .map(|(_, value)| value.trim().parse::<usize>().unwrap())
-                        .unwrap_or(0);
-                    if request.len() >= end + 4 + length {
-                        break;
-                    }
-                }
-                requests.push(String::from_utf8(request).unwrap());
+                let (mut stream, request) = accept_request(&listener).await;
+                requests.push(request);
                 stream.write_all(response.as_bytes()).await.unwrap();
             }
             requests

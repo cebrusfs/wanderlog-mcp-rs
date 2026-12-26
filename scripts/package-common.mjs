@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { constants, accessSync, chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -20,9 +21,24 @@ export function packageMetadata() {
   return { name, version, description, targetDirectory: metadata.target_directory };
 }
 
+// Rust embeds panic locations from dependencies even in stripped release builds.
+// Encoded flags keep build paths containing spaces intact. The last matching prefix wins.
+export function releaseEnv(targetDirectory) {
+  const env = process.env;
+  const flags = env.CARGO_ENCODED_RUSTFLAGS?.split("\x1f") ?? env.RUSTFLAGS?.split(/\s+/) ?? [];
+  const paths = [
+    [homedir(), "/home/build"],
+    [resolve(env.CARGO_HOME || join(homedir(), ".cargo")), "/cargo"],
+    [repo, "/src"],
+    [targetDirectory, "/target"],
+  ];
+  for (const [from, to] of paths) flags.push(`--remap-path-prefix=${from}=${to}`);
+  return { ...env, CARGO_ENCODED_RUSTFLAGS: flags.filter(Boolean).join("\x1f") };
+}
+
 export function buildBinary({ name, targetDirectory }, target) {
   run("cargo", ["build", "--package", name, "--release", "--locked", "--target", target], {
-    stdio: "inherit", timeout: 600_000,
+    stdio: "inherit", timeout: 600_000, env: releaseEnv(targetDirectory),
   });
   return join(targetDirectory, target, "release", name);
 }

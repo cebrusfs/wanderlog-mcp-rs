@@ -47,6 +47,10 @@ run = ["bun install --frozen-lockfile", "bun scripts/package.mjs"]
 description = "Build and verify a native Linux x86_64 archive in a new temporary directory"
 run = "bun scripts/package-linux.mjs"
 
+[tasks.package-site]
+description = "Build and verify a precompiled ChatGPT Site ZIP without a Site identity or credentials"
+run = "cd sites/chatgpt && bun run package"
+
 [tasks.lint-ci]
 description = "Validate GitHub Actions workflows"
 run = "actionlint"

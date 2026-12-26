@@ -1,0 +1,5 @@
+{
+  "project_id": "<your-private-site-project-id>",
+  "capabilities": ["mcp"],
+  "d1": "DB"
+}

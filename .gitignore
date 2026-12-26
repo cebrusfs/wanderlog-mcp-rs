@@ -1,2 +1,7 @@
 /target
 /node_modules
+/.env*
+/.dev.vars*
+/.openai/hosting.json
+/.sites-runtime
+/*.bundle

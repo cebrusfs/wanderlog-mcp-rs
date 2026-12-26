@@ -29,6 +29,19 @@ async fn cli_help_errors_and_auth_work_without_credentials_or_terminal() {
         (vec!["trips"], "", false, "cookie"),
         (vec!["show", "1", "--full"], "", false, "cookie"),
         (vec!["show", "not-a-number"], "", false, "invalid value"),
+        (vec!["search-batch"], "", false, "required"),
+        (
+            vec!["search-batch", "A", "B", "C", "D", "E", "F"],
+            "",
+            false,
+            "1 to 5",
+        ),
+        (
+            vec!["search-batch", "--trip-id", "1", "Tokyo Tower", "Ueno"],
+            "",
+            false,
+            "cookie",
+        ),
     ] {
         let mut c = command();
         c.args(args.clone())
@@ -136,7 +149,24 @@ async fn stdio_initialization_discovery_and_auth_failure_are_offline() {
         )
         .unwrap();
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), if readonly { 5 } else { 7 });
+        assert_eq!(tools.len(), if readonly { 6 } else { 8 });
+        let batch = tools
+            .iter()
+            .find(|v| v["name"] == "search_places_batch")
+            .unwrap();
+        assert_eq!(batch["annotations"]["readOnlyHint"], true);
+        assert_eq!(batch["inputSchema"]["required"], json!(["queries"]));
+        let queries = &batch["inputSchema"]["properties"]["queries"];
+        assert_eq!(queries["minItems"], 1);
+        assert_eq!(queries["maxItems"], 5);
+        assert_eq!(queries["items"]["type"], "string");
+        assert_eq!(queries["items"]["maxLength"], 300);
+        assert!(
+            first["result"]["instructions"]
+                .as_str()
+                .unwrap()
+                .contains("search_places_batch")
+        );
         assert_eq!(tools.iter().any(|v| v["name"] == "apply_edits"), !readonly);
         send(
             &mut stdin,

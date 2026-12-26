@@ -73,6 +73,40 @@ jobs:
             exit 1
           fi
 
+  package_site:
+    name: Private Site template
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        with:
+          install_args: bun node@24
+      - name: Install the matching Wasm toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-wasip1,wasm32-unknown-unknown
+          version=$(bun -e 'console.log(Bun.TOML.parse(await Bun.file("Cargo.lock").text()).package.find(p => p.name === "wasm-bindgen").version)')
+          cargo install wasm-bindgen-cli --locked --version "=$version"
+      - name: Test with local D1, mock Wanderlog and an extracted Site ZIP
+        run: mise exec node@24 -- sh sites/chatgpt/check.sh
+      - name: Package the template and checksum
+        run: |
+          TMPDIR="$RUNNER_TEMP" mise exec node@24 -- node sites/chatgpt/scripts/package-site.mjs
+          mkdir "$RUNNER_TEMP/site-release-assets"
+          cp "$RUNNER_TEMP"/wanderlog-mcp-site-packages-*/*-chatgpt-site.zip "$RUNNER_TEMP/site-release-assets/"
+          cd "$RUNNER_TEMP/site-release-assets"
+          sha256sum ./*.zip > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chatgpt-site
+          path: ${{ runner.temp }}/site-release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
   package:
     name: macOS desktop packages
     needs: [check, client]

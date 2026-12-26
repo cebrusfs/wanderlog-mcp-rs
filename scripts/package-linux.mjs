@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildBinary, packageMetadata, repo, run, smoke, stageBinary } from "./package-common.mjs";
@@ -19,8 +19,10 @@ const output = mkdtempSync(join(tmpdir(), `${pkg.name}-linux-packages-`));
 try {
   const root = join(staging, "package");
   stageBinary(root, pkg.name, binary, notices);
+  copyFileSync(join(repo, "docs/linux.md"), join(root, "INSTALL.md"));
+  copyFileSync(join(repo, "PRIVACY.md"), join(root, "PRIVACY.md"));
   const archive = join(output, `${label}.tar.gz`);
-  const files = [pkg.name, "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.txt"];
+  const files = [pkg.name, "INSTALL.md", "PRIVACY.md", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.txt"];
   run("tar", ["--owner=0", "--group=0", "-czf", archive, "-C", root, ...files]);
 
   const extracted = join(staging, "Linux installed");

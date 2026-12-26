@@ -6,6 +6,97 @@ fn offline_server(read_only: bool) -> WanderlogServer {
 }
 
 #[tokio::test]
+async fn invalid_get_place_responses_cannot_seed_a_later_add_place() {
+    let ok = |data: Value| {
+        response(
+            "200 OK",
+            "",
+            &json!({"success":true,"data":data}).to_string(),
+        )
+    };
+    let (base, requests) = login_server(vec![
+        ok(json!({"place_id":"PY","name":"Wrong place"})),
+        ok(json!({"place_id":"PX","name":"  "})),
+        ok(json!([{"place_id":"PX","name":"Correct place"}])),
+    ])
+    .await;
+    let server = WanderlogServer::with_transports(
+        || Ok("synthetic-session".into()),
+        false,
+        TransportOptions {
+            rest_base: base,
+            ..Default::default()
+        },
+    );
+    let session = server.session().await.unwrap();
+    let get_place = || {
+        server.get_place_impl(PlaceArgs {
+            place_id: "PX".into(),
+            trip_id: None,
+        })
+    };
+    let error = get_place().await.unwrap_err().to_string();
+    assert!(error.contains("PX") && error.contains("PY"), "{error}");
+    assert!(session.places.lock().await.is_empty());
+
+    // Even a stale entry under the wrong key must be discarded before reuse.
+    let wrong = PlaceInfo::from_block(&json!({
+        "type":"place","place":{"place_id":"PY","name":"Wrong place"},"imageKeys":["wrong"]
+    }))
+    .unwrap();
+    session.places.lock().await.insert("PX".into(), wrong);
+    assert!(get_place().await.is_err());
+    assert!(session.places.lock().await.is_empty());
+
+    let edits: Vec<Edit> = serde_json::from_value(json!([
+        {"op":"add_place","section":"day:1","place_id":"PX"}
+    ]))
+    .unwrap();
+    let places = server.places_for(&session, &edits).await.unwrap();
+    let plan = edit::plan(
+        &crate::test_support::fixture::doc(),
+        &edits,
+        &PlanContext {
+            user_id: 7,
+            places: &places,
+        },
+    )
+    .unwrap();
+    let inserted = &plan.components[0]["li"];
+    assert_eq!(inserted["place"]["place_id"], "PX");
+    assert!(inserted.get("imageKeys").is_none());
+    assert!(get_place().await.unwrap().contains("Correct place"));
+    let requests = requests.await.unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(
+        requests[..2]
+            .iter()
+            .all(|r| r.starts_with("GET /api/placesAPI/getPlaceDetails/v2?placeId=PX"))
+    );
+    assert!(
+        requests[2].starts_with("GET /api/placesAPI/getMultiplePlaceDetails?placeIds%5B%5D=PX")
+    );
+}
+
+#[test]
+fn saved_places_cannot_inherit_photos_from_another_id() {
+    let stale = PlaceInfo::from_block(&json!({
+        "type":"place","place":{"place_id":"PY","name":"Wrong place"},"imageKeys":["wrong"]
+    }))
+    .unwrap();
+    let mut cache = HashMap::from([("PX".to_owned(), stale)]);
+    let doc = json!({"itinerary":{"sections":[{"blocks":[
+        {"type":"place","place":{"placeId":"PX","name":"Saved place"}},
+        {"type":"place","place":{"placeId":"PZ","name":"  "}}
+    ]}]}});
+    remember_places(&mut cache, &doc);
+    assert_eq!(cache.len(), 1);
+    assert!(cache["PX"].valid_for("PX"));
+    assert!(cache["PX"].image_keys.is_empty());
+    assert!(!cache["PX"].photos_loaded);
+}
+
+#[tokio::test]
 async fn forty_five_source_places_read_one_trip_and_make_no_place_requests() {
     let mut doc = crate::test_support::fixture::doc();
     doc["overallVersion"] = json!(12);
@@ -23,7 +114,7 @@ async fn forty_five_source_places_read_one_trip_and_make_no_place_requests() {
     let mut session = server.session().await.unwrap();
     session.rest = Rest::with_base_url("", &base).unwrap();
     *server.state.session.lock().await = Some(session.clone());
-    server.state.trips.lock().await.insert(
+    session.trips.lock().await.insert(
         1,
         TripSummary {
             id: 1,
@@ -117,7 +208,7 @@ async fn changing_login_does_not_share_place_cache_with_inflight_old_reads() {
 fn tool_schemas_are_flat_objects() {
     let tools = offline_server(false).tool_router.list_all();
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
-    assert_eq!(names.len(), 7, "{names:?}");
+    assert_eq!(names.len(), 8, "{names:?}");
     for tool in &tools {
         let schema = serde_json::to_value(&tool.input_schema).unwrap();
         assert_eq!(schema["type"], "object", "{}", tool.name);
@@ -158,7 +249,7 @@ fn read_only_mode_hides_write_tools() {
         .iter()
         .map(|t| t.name.to_string())
         .collect();
-    assert_eq!(names.len(), 5, "{names:?}");
+    assert_eq!(names.len(), 6, "{names:?}");
     assert!(
         !names
             .iter()
@@ -201,7 +292,7 @@ fn blind_retries_are_refused() {
 
 #[tokio::test]
 async fn redaction_ignores_degenerate_keys_and_handles_case() {
-    let server = offline_server(true);
+    let server = WanderlogServer::new(|| Ok("dummy-cookie".into()), true);
     let summary = |id: u64, key: &str| wanderlog_client::rest::TripSummary {
         id,
         key: key.into(),
@@ -214,7 +305,9 @@ async fn redaction_ignores_degenerate_keys_and_handles_case() {
         relation: "own",
     };
     server
-        .state
+        .session()
+        .await
+        .unwrap()
         .trips
         .lock()
         .await

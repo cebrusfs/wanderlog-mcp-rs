@@ -274,3 +274,39 @@ fn endpoints_dates_and_redaction_have_deterministic_boundaries() {
         "<redacted> <redacted> <redacted>"
     );
 }
+
+#[tokio::test]
+async fn autocomplete_round_rejects_oversized_groups_and_uses_the_planned_token() {
+    let (base, requests) = login_server(vec![response(
+        "200 OK",
+        "",
+        r#"{"success":true,"data":[]}"#,
+    )])
+    .await;
+    let rest = Rest::for_test(&base).unwrap();
+    let mut cache = search::SearchCache::default();
+    let mut plan = search::SearchPlan::new(&["A".into(), "B".into()], None);
+    let mut lookups = plan.next_round(&mut cache, 0).unwrap();
+    let mut other = search::SearchPlan::new(&["C".into()], None);
+    lookups.extend(other.next_round(&mut cache, 0).unwrap());
+    assert!(rest.autocomplete_round(&lookups).await.is_err());
+    let results = rest.autocomplete_round(&lookups[..1]).await.unwrap();
+    assert!(results[0].as_ref().unwrap().is_empty());
+    let requests = requests.await.unwrap();
+    let path = requests[0].split_whitespace().nth(1).unwrap();
+    let url = reqwest::Url::parse(&format!("{base}{path}")).unwrap();
+    assert_eq!(url.query_pairs().next().unwrap().1, lookups[0].request);
+}
+
+#[tokio::test]
+async fn malformed_autocomplete_is_an_error_not_a_cacheable_empty_search() {
+    let (base, requests) = login_server(vec![
+        response("200 OK", "", r#"{"success":true,"data":{}}"#),
+        response("200 OK", "", r#"{"success":true,"data":[]}"#),
+    ])
+    .await;
+    let rest = Rest::for_test(&base).unwrap();
+    assert!(rest.autocomplete("Park", None).await.is_err());
+    assert!(rest.autocomplete("Park", None).await.unwrap().is_empty());
+    assert_eq!(requests.await.unwrap().len(), 2);
+}

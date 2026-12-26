@@ -19,23 +19,31 @@ workspace = true
 [features]
 default = []
 schema = ["dep:schemars"]
+wasm = ["dep:wasm-bindgen"]
 
 [dependencies]
 anyhow.workspace = true
-futures-util.workspace = true
 httpdate.workspace = true
 rand.workspace = true
+schemars = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+
+# Browser builds need Web Crypto for edit IDs and autocomplete tokens even without the JS exports.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4.3", features = ["wasm_js"] }
+wasm-bindgen = { version = "0.2.129", optional = true }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+futures-util.workspace = true
 percent-encoding.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
-schemars = { workspace = true, optional = true }
-serde.workspace = true
-serde_json.workspace = true
 tokio.workspace = true
 tokio-tungstenite.workspace = true
 
-[dev-dependencies]
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 
 [package.metadata.docs.rs]

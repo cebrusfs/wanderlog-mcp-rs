@@ -6,7 +6,7 @@ use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use serde_json::Value;
 
-use server::{Detail, TripArgs, WanderlogServer, serve_stdio};
+use server::{Detail, SearchBatchArgs, TripArgs, WanderlogServer, serve_stdio};
 use wanderlog_client::rest::Rest;
 use wanderlog_client::session::normalize;
 
@@ -50,6 +50,15 @@ enum Command {
         /// Include place_id and address for each place.
         #[arg(long)]
         full: bool,
+    },
+    /// Search for places in one batch, with each name as a separate argument.
+    SearchBatch {
+        /// Bias all results towards this trip's destination.
+        #[arg(long)]
+        trip_id: Option<u64>,
+        /// 1–5 names or search terms. Quote multi-word queries.
+        #[arg(required = true)]
+        queries: Vec<String>,
     },
 }
 
@@ -104,6 +113,17 @@ async fn main() -> Result<()> {
             let detail = Some(if full { Detail::Full } else { Detail::Compact });
             let text = server.get_trip_impl(TripArgs { trip_id, detail }).await?;
             print!("{}", server.redact(text).await);
+            Ok(())
+        }
+        Command::SearchBatch { trip_id, queries } => {
+            let server = WanderlogServer::new(|| auth::load().map(|(cookie, _)| cookie), true);
+            match server
+                .search_places_batch_impl(SearchBatchArgs { queries, trip_id })
+                .await
+            {
+                Ok(text) => println!("{}", server.redact(text).await),
+                Err(error) => anyhow::bail!("{}", server.redact(format!("{error:#}")).await),
+            }
             Ok(())
         }
     }

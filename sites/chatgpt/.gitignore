@@ -1,0 +1,10 @@
+/node_modules
+/generated
+/dist
+/.openai/hosting.json
+/.sites-runtime
+/.dev.vars*
+/.env*
+/*.sqlite*
+/*.db
+/*.zip

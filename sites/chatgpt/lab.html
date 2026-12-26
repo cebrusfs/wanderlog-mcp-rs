@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-Hant"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wanderlog 行程連線測試</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;color:#143f42;background:#f5f8f7;font:16px/1.65 system-ui,"PingFang TC","Noto Sans TC",sans-serif}
+button,input{font:inherit}button,a{touch-action:manipulation}button{border:0;background:none;color:inherit;cursor:pointer;font-weight:650}
+button:disabled{cursor:default;opacity:.52}button:hover:not(:disabled),a:hover{filter:brightness(.88)}a{color:#006e68;font-weight:600;text-underline-offset:4px}
+button:focus-visible,input:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ed9246;outline-offset:4px}
+.wrap{max-width:1080px;margin:auto;width:91%}header{border-bottom:1px solid #dce6e4;background:white}nav,.row,.brand,.private,.line{display:flex;align-items:center}
+nav,.row{justify-content:space-between;gap:12px}nav{min-height:72px}.brand{gap:11px;font-size:20px;font-weight:760;letter-spacing:-.5px}.private{gap:7px;font-size:14px;color:#446866}
+main{padding:30px 0 36px}.hero{border-radius:22px;position:relative;overflow:hidden;background:#dcefeb;padding:38px 38px 39px;isolation:isolate}
+.land{position:absolute;height:100%;width:auto;right:-1px;bottom:0;z-index:-1}
+.tag{font:700 12px/1.6 ui-monospace,monospace;letter-spacing:1.7px;color:#126d68}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(32px,4.2vw,46px);letter-spacing:-1.5px;margin:4px 0 5px;line-height:1.35}h2{font-size:21px;letter-spacing:-.5px}h3{font-size:16px}
+.hero p{color:#375b59}.columns{display:grid;grid-template-columns:1.35fr 1fr;gap:22px;margin-top:22px;align-items:start}
+article{background:white;border-radius:20px;border:1px solid #dfe8e5;padding:28px;box-shadow:0 4px 14px #183a3804}
+.caption,.note,details,li p,footer{font-size:14px;color:#526a6c}article>.caption{margin-top:8px}
+.ticket{margin:16px 0 22px;background:#f0f7f5;border:1px solid #dcece7;border-radius:12px;padding:12px 14px 12px 18px}
+.ticket b{font:650 17px/1.6 ui-monospace,monospace}button.soft,.link{font-size:14px;color:#006a60;padding:5px;display:flex;align-items:center;gap:6px}
+label{font-weight:650}details{margin:12px 0 20px}details p{padding-top:7px}summary{color:#34615e;cursor:pointer;width:fit-content}
+.field{margin-top:8px;position:relative}input{width:100%;height:48px;border:1px solid #b3c7c5;border-radius:10px;padding:0 56px 0 13px;color:#143f42;background:#fff}
+input::placeholder{color:#677d80}input:disabled{background:#f4f7f7}.field button{position:absolute;right:9px;top:7px}
+.action{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;background:#006e62;color:#fff;padding:12px;border-radius:11px}
+.note{margin:12px 0 0}.link{padding:0}.label{display:inline-block;background:#eff3f2;color:#516965;border-radius:20px;font-size:13px;font-weight:650;padding:4px 12px;white-space:nowrap}
+ol{padding:0;margin:26px 0;list-style:none}li{display:flex;gap:15px;position:relative;align-items:start}
+li:not(:last-child){padding-bottom:24px}li:not(:last-child):before{content:"";position:absolute;top:34px;bottom:2px;width:1px;left:15px;background:#d5e1de}
+li i{position:relative;width:32px;height:32px;display:grid;place-items:center;background:#eff4f3;color:#4a6867;border-radius:50%;font:600 14px ui-monospace,monospace;flex:none}
+li.good i,.good.label{background:#d6f2e4;color:#006849}li.busy i,.busy.label{background:#ffeac7;color:#77440e}
+li.bad i,.bad.label{background:#fbe1d9;color:#932b19}li p{margin-top:2px}
+.box{border-top:1px solid #e3ebe9;padding-top:19px;margin-top:20px}
+#notice:not(:empty){padding:13px 15px;background:#edf6f3;color:#1b5a4b;margin-top:15px;border-radius:10px;font-size:15px}
+#notice.bad:not(:empty){background:#fff2e7;color:#863c20}#confirm{margin-top:16px}#confirm p{margin:10px 0 14px}#write{background:#a64625}
+#example{font-size:14px;margin-top:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.5;background:#f1f6f5;padding:12px;border-radius:10px}
+footer{text-align:center;padding-top:22px}svg{flex:none}[hidden]{display:none!important}
+@media(max-width:980px){.land{right:-80px}.hero{padding:28px}.columns{grid-template-columns:1.15fr 1fr;gap:16px}article{padding:22px}}
+@media(max-width:800px){.columns{grid-template-columns:1fr}.hero{padding:24px 22px 122px}.land{height:146px;right:0}.hero p{font-size:15px}.brand{font-size:17px}nav{min-height:62px}main{padding-top:18px}.columns{margin-top:16px}}
+@media(max-width:420px){.private{font-size:13px}.brand{font-size:16px;gap:7px}.brand svg{width:27px}.ticket{padding:10px}.ticket b{font-size:15px}article{padding:19px}.row{gap:5px}}
+</style></head><body>
+<header><nav class="wrap"><div class="brand"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#006e62"/><path d="M8 23Q12 10 17 17T26 9" stroke="#fff" stroke-width="2.3" stroke-linecap="round" fill="none"/><circle cx="8" cy="23" r="3.3" fill="#ffc472"/><circle cx="26" cy="9" r="3" fill="white"/></svg>Wanderlog Lab</div>
+<div class="private"><svg width="16" height="17" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="8" width="14" height="10" rx="2"/><path d="M5 8V6a4 4 0 0 1 8 0v2m-4 4v2"/></svg>僅限本人</div></nav></header>
+<main class="wrap">
+<section class="hero">
+<svg class="land" viewBox="0 0 610 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs><g id="pine"><path d="M0 0 -10 21 -5 21 -15 38 15 38 5 21 10 21Z"/><path d="M-2 33h4v12h-4z"/></g><g id="train"><path fill="#fffdf4" d="M0 0h54q6 0 6 6v18H0z"/><path stroke="#dd582e" stroke-width="4" d="M0 20h60"/><path stroke="#1d5657" stroke-width="8" stroke-dasharray="10 4" d="M4 10h54"/></g></defs>
+<circle cx="485" cy="66" r="42" fill="#ffb768"/>
+<path d="M117 99h98m-53-11h28m226-51h45m-24-8h30m55 42h65" stroke="#f7fffd" stroke-width="5" stroke-linecap="round"/>
+<path fill="#a1d3c7" d="M0 200Q110 155 194 125T329 112L407 86 610 120V200Z"/>
+<path fill="#5ba89f" d="M192 168Q300 109 358 43Q373 33 391 41Q468 121 576 150v40Z"/>
+<path fill="#82c2b3" d="M358 43 369 71 326 142 192 168Q300 109 358 43"/>
+<path fill="#fffef5" d="M309 92Q338 67 358 43Q373 33 391 41L435 85 401 68 408 85 377 61 360 85 362 68 339 88 339 80Z"/>
+<path fill="#32877e" d="M41 200Q211 80 314 139T486 128Q570 77 610 103V200"/><path fill="#b6e1d8" d="M194 153H610V200H101Z"/>
+<path d="M239 171h66m77 1h84m-170 13h70m42 6h24m58-9h35" stroke="#e6f7ef" stroke-width="3" stroke-linecap="round"/>
+<path fill="#195a57" d="M477 151Q535 130 610 76V200H520Z"/>
+<path d="M87 127Q135 60 222 68T296 26" stroke="#2f716a" stroke-width="2" fill="none" stroke-dasharray="5 6"/>
+<path d="M270 35 311 17 296 48 289 35 300 25 285 33Z" fill="#11665d"/>
+<path d="M80 104a12 12 0 0 1 24 0q0 8-12 22-12-14-12-22" fill="#e5693d"/><circle fill="white" cx="92" cy="104" r="4"/>
+<path d="M174 147H610M221 147v53m80-53v53m80-53v53m80-53v53m80-53v53" stroke="#295956" stroke-width="9"/>
+<g transform="translate(280 119)"><use href="#train"/><use href="#train" x="62"/><use href="#train" x="124"/><path fill="#fffdf4" d="M-2 0h-32q-12 0-30 20v4h62Z"/><path d="M-57 15-46 5h14v10Z" fill="#1d5657"/><path stroke="#dd582e" stroke-width="4" d="M-61 20H-2"/></g>
+<g fill="#195a57"><use href="#pine" x="182" y="104"/><use href="#pine" x="150" y="120"/><use href="#pine" x="561" y="66"/><use href="#pine" x="584" y="55"/></g>
+<g fill="#0c4948"><path d="M30 200Q104 146 162 144Q221 147 274 200M420 200Q475 147 548 142L610 121V200Z"/><use href="#pine" x="124" y="127"/><use href="#pine" x="204" y="133"/><use href="#pine" x="497" y="119"/><use href="#pine" x="528" y="103"/><use href="#pine" x="570" y="111"/></g>
+</svg>
+<div class="tag">SHAREDB / WEBSOCKET</div><h1>行程連線測試</h1>
+<p>先讀取測試行程，再決定是否測試改名與還原。</p></section>
+<div class="columns">
+<article><div class="row"><h2>連接 Wanderlog</h2><a class="link" href="https://wanderlog.com/" rel="noreferrer" target="_blank">開啟 Wanderlog ↗</a></div>
+<p class="caption">請用自己的帳號建立一個空白行程，名稱須與下方完全相同。請勿邀請旅伴或使用正式行程。</p>
+<div class="ticket row"><b>Wanderlog PoC</b><button type="button" id="copy" class="soft"><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="6" y="6" width="10" height="10" rx="2"/><path d="M3 12q-1 0-1-2V4q0-2 2-2h6q2 0 2 2"/></svg><span>複製名稱</span></button></div>
+<div class="row"><label for="cookie">Wanderlog 登入 Cookie</label><button id="reset" class="soft">清除</button></div>
+<div class="field"><input type="password" autocomplete="off" spellcheck="false" autocapitalize="none" id="cookie" maxlength="4108" placeholder="貼上 connect.sid 的值" aria-describedby="privacy"></div>
+<details><summary>在哪裡找到 connect.sid？</summary><p>在電腦版 Chrome 登入 Wanderlog，開啟開發人員工具，依序選擇 Application、Cookies 和 https://wanderlog.com。只複製 connect.sid 的值。這項憑證等同密碼，請勿貼到對話或分享給他人。</p></details>
+<button class="action" id="check">讀取測試行程</button>
+<div id="notice" aria-live="polite"></div>
+<div id="confirm" hidden><h3>確認改名與還原</h3><p class="caption">會暫時改為「Wanderlog PoC · WebSocket」，重連確認後還原。成功會增加兩個版本，期間請勿編輯。若中斷，可能需要你手動改回原名。</p><button class="action" id="write">確認測試改名並還原</button></div>
+<p class="note" id="privacy">Cookie 只會隨你啟動的測試送至此私人 Site 和 Wanderlog。此測試不會儲存或讀取設定頁的憑證。完成寫入或離開頁面後會清空欄位。</p>
+</article>
+<article id="log"><div class="row"><h2>測試進度</h2><span class="label" id="status" role="status">尚未開始</span></div>
+<ol><li><i>1</i><div><h3>讀取行程</h3><p>確認帳號擁有唯一的測試行程</p></div></li>
+<li><i>2</i><div><h3>建立 WebSocket 連線</h3><p>取得 ShareDB 快照及目前版本</p></div></li>
+<li><i>3</i><div><h3>測試改名</h3><p>送出一次變更並確認伺服器回覆</p></div></li>
+<li><i>4</i><div><h3>還原並核對</h3><p>重新連線，核對標題與版本</p></div></li></ol>
+<div class="box"><div class="row"><h3>Rust 編輯預覽</h3><button class="soft" id="demo" aria-expanded="false">試算變更</button></div>
+<p class="caption" id="explain">用範例標題查看 JSON0 操作，不需 Cookie，也不會連到 Wanderlog。</p>
+<div id="example" hidden></div></div>
+</article></div>
+<footer><a href="/">返回外掛設定</a> · 非官方測試工具 · 僅供個人驗證使用</footer></main>
+<script>
+const $ = id => document.getElementById(id);
+const steps = [...document.querySelectorAll('li')];
+let checked, active = false;
+function progress(index, state, label){
+  $('status').textContent = label;
+  $('status').className = 'label '+state;
+  steps.forEach((li,n)=>{
+    li.className = n<index ? 'good' : n===index ? state : '';
+    li.querySelector('i').textContent = n<index?'✓':n===index && state==='bad'?'!':n+1;
+  });
+}
+function notice(text, error=false) {
+  $('notice').className=error?'bad':'';
+  $('notice').textContent=text;
+}
+function clearCheck() {
+  checked=null; $('confirm').hidden=true; notice(''); progress(0,'','尚未開始');
+}
+$('cookie').oninput=clearCheck;
+$('reset').onclick=()=>{ $('cookie').value=''; clearCheck(); $('cookie').focus(); };
+window.addEventListener('pagehide',()=>{ $('cookie').value=''; clearCheck() });
+$('copy').onclick=async()=>{
+  let span=$('copy').querySelector('span');
+  try {await navigator.clipboard.writeText('Wanderlog PoC'); span.textContent='已複製';}
+  catch {span.textContent='請手動複製'}
+  setTimeout(()=>span.textContent='複製名稱',2000);
+};
+$('demo').onclick=async()=>{
+  const out=$('example');
+  if(!out.hidden){ out.hidden=true;$('demo').textContent='試算變更';$('demo').setAttribute('aria-expanded','false');return; }
+  $('demo').disabled=true;
+  try{
+    const r=await fetch('/demo',{cache:'no-store'});
+    const data=await r.json();
+    if(!r.ok||!data.ops) throw Error();
+    out.replaceChildren();
+    data.ops.forEach((op,i)=>{
+      const pre=document.createElement('pre');
+      pre.textContent=JSON.stringify(op[0],null,2);
+      out.append(i?'還原標題':'暫時改名',pre);
+    });
+  }catch{out.textContent='無法取得試算結果，請重新整理頁面。'}
+  out.hidden=false; $('demo').textContent='收合'; $('demo').setAttribute('aria-expanded','true');$('demo').disabled=false;
+};
+const errors={
+  site:'請在已登入的私人 Site 重新開啟測試頁。',
+  input:'請確認只貼上 connect.sid 的值。',
+  login:'Wanderlog 沒有傳回行程清單。請檢查登入狀態及 Cookie 是否有效。',
+  trip:'請確認你名下有且只有一個可編輯的行程叫做 Wanderlog PoC，名稱須完全一致。',
+  upgrade:'Wanderlog 的 WebSocket 升級沒有成功。',
+  handshake:'連線未完成 ShareDB 握手。',
+  subscribe:'未能讀取 ShareDB 快照。',
+  revision:'標題或版本與預期不同，已停止測試。',
+  plan:'無法建立標題變更。',
+  ack:'未收到符合版本的寫入確認。'
+};
+async function run(write){
+  if(active || (write && !checked))return;
+  if(!$('cookie').value.trim()){notice('請先輸入 Cookie。',true);$('cookie').focus();return;}
+  active=true;
+  for(const id of ['cookie','check','write','reset']) $(id).disabled=true;
+  $('confirm').hidden=true;
+  progress(write?2:0,'busy',write?'測試中':'讀取中');
+  notice(write?'正在改名、重連並還原。請保持頁面開啟。':'正在驗證行程與連線，這一步不會寫入。');
+  const body=JSON.stringify({action:write?'roundtrip':'check',cookie:$('cookie').value,...(write?checked:{})});
+  checked=null;
+  try{
+    const response=await fetch('/probe',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','X-Wanderlog-Test':'1'},body});
+    const r=await response.json();
+    if(!r.ok){
+      const idx= r.phase==='verify'||r.phase==='restore'?3:write?2:['upgrade','handshake','subscribe','revision'].includes(r.stage)?1:0;
+      progress(idx,'bad','已停止');
+      notice((errors[r.stage]||'無法確認結果。')+(r.writeAttempted?' 請先在 Wanderlog 核對行程，必要時手動改回 Wanderlog PoC，勿直接重試。':' 未送出變更。'),true);
+    }else if(write){
+      progress(4,'good','已還原');
+      notice('行程 #'+r.id+' 已改名並還原。重新讀取確認目前版本為 '+r.version+'。');
+    }else{
+      checked={id:r.id,version:r.version}; $('confirm').hidden=false;
+      progress(2,'','已連線');
+      notice('已連線至行程 #'+r.id+'，目前版本為 '+r.version+'。尚未寫入。');
+    }
+  }catch{
+    progress(write?2:0,'bad','連線中斷');
+    notice(write?'結果不確定。請在 Wanderlog 核對行程，必要時手動改回 Wanderlog PoC，勿直接重試。':'讀取失敗。請檢查網路或重新登入私人 Site。',true);
+  }finally{
+    if(write)$('cookie').value='';
+    for(const id of ['cookie','check','write','reset']) $(id).disabled=false;
+    active=false;
+  }
+}
+$('check').onclick=()=>run(false);$('write').onclick=()=>run(true);
+</script></body></html>

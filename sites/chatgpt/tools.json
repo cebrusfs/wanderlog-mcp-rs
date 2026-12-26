@@ -1,0 +1,620 @@
+[
+  {
+    "name": "apply_edits",
+    "description": "Apply up to 100 approved edits to one editable trip in one atomic revision. Send the whole ordered batch once, with the current base_revision from get_trip or preview_edits. Requires edit permission. May remove content. Never retry uncertain writes.",
+    "inputSchema": {
+      "properties": {
+        "base_revision": {
+          "description": "apply_edits: the revision you last saw (get_trip header or preview_edits). If the trip changed\nsince (a tripmate's edit, or an earlier attempt of this very call), nothing is applied.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "edits": {
+          "description": "Edits applied in order as one atomic revision; later edits see earlier ones (max 100).",
+          "items": {
+            "additionalProperties": false,
+            "description": "One itinerary edit. Fields used per op:\nadd_place{section, place_id OR source, include_photos?, position?, text?, start_time?, end_time?};\nadd_note{section, text, position?}; add_checklist{section, items, heading?, position?};\nupdate_block{block, text?, text_mode?, start_time?, end_time?, heading? (checklist title)};\nmove_block{block, section, position?}; remove_block{block};\nadd_list{heading}; update_section{section, heading?, text?, text_mode?};\nremove_section{section} (empty lists only); rename_trip{title}; set_dates{start_date, end_date}.",
+            "properties": {
+              "block": {
+                "description": "Target item: a `b:<id>` ref from get_trip.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "end_date": {
+                "description": "set_dates: last day `YYYY-MM-DD` (inclusive).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "end_time": {
+                "description": "End time `HH:MM` (24h) for a place; requires a start time; empty string clears it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "heading": {
+                "description": "Section heading (add_list/update_section; day subheading for days) or checklist title.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "include_photos": {
+                "description": "add_place: fetch missing photo keys (default false). Existing cached/source photos are reused.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "items": {
+                "description": "add_checklist: item texts.",
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "op": {
+                "description": "The operation to perform.",
+                "enum": [
+                  "add_place",
+                  "add_note",
+                  "add_checklist",
+                  "update_block",
+                  "move_block",
+                  "remove_block",
+                  "add_list",
+                  "update_section",
+                  "remove_section",
+                  "rename_trip",
+                  "set_dates"
+                ],
+                "type": "string"
+              },
+              "place_id": {
+                "description": "add_place: real Google place_id from any trusted place tool, or use source instead. Never invent one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "position": {
+                "description": "1-based item position inside the target section (default: append at the end).",
+                "format": "uint32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "section": {
+                "description": "Target section: an `s:<id>` ref from get_trip, a day date `YYYY-MM-DD`, `day:<n>` (1-based), or a list's exact heading.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source": {
+                "additionalProperties": false,
+                "description": "add_place: reuse an existing place and its saved photos. Supply either source or place_id.\nNotes, times, reservations and attachments are not copied; supply text/times explicitly.",
+                "properties": {
+                  "block": {
+                    "description": "A `b:<id>` ref from the source trip's get_trip response.",
+                    "type": "string"
+                  },
+                  "revision": {
+                    "description": "Source revision from get_trip; rejects a changed source when supplied.",
+                    "format": "uint64",
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "trip_id": {
+                    "description": "Numeric id of the trip holding the place.",
+                    "format": "uint64",
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "trip_id",
+                  "block"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "start_date": {
+                "description": "set_dates: first day `YYYY-MM-DD`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "start_time": {
+                "description": "Start time `HH:MM` (24h) for a place; empty string clears both times.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "text": {
+                "description": "Plain-text note (add_place/add_note/update_block) or section text (update_section).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "text_mode": {
+                "description": "How `text` updates an existing note: `replace` (default) or `append` as a new line.",
+                "enum": [
+                  "replace",
+                  "append",
+                  null
+                ],
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "description": "rename_trip: new trip title.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "op"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100
+        },
+        "trip_id": {
+          "description": "Numeric trip id from list_trips.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "trip_id",
+        "edits",
+        "base_revision"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "create_trip",
+    "description": "Create a new Wanderlog trip for a destination, optionally with dates and a title (shared with friends, the web app's default). Returns the new trip id. Confirm with the user before creation. Do not automatically retry.",
+    "inputSchema": {
+      "properties": {
+        "destination": {
+          "description": "Destination name: a city, region or country (e.g. \"Kyoto\").",
+          "type": "string"
+        },
+        "end_date": {
+          "description": "Last day `YYYY-MM-DD` (inclusive).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start_date": {
+          "description": "First day `YYYY-MM-DD` (optional; give both dates or neither).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "Trip title (default: Wanderlog's \"Trip to `<destination>`\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "destination"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "get_place",
+    "description": "Details for a place_id: address, rating, opening hours, website; with trip_id also Wanderlog's description and typical visit duration.",
+    "inputSchema": {
+      "properties": {
+        "place_id": {
+          "description": "Use a place_id from search_places, search_places_batch or get_trip (detail=full). Only call for details.",
+          "type": "string"
+        },
+        "trip_id": {
+          "description": "Optional trip id; enables Wanderlog's own description and typical visit duration.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "place_id"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_trip",
+    "description": "Show a trip: notes, place lists and days ([s:<id>]) with their items ([b:<id>], 1-based positions), times and notes. Use these refs and positions with preview_edits/apply_edits.",
+    "inputSchema": {
+      "properties": {
+        "detail": {
+          "description": "`compact` (default) or `full` (adds place_id and address per place, untruncated notes).",
+          "enum": [
+            "compact",
+            "full",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trip_id": {
+          "description": "Numeric trip id from list_trips.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "trip_id"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "list_trips",
+    "description": "List Wanderlog trips you can open (yours, shared with you, friends'). Returns the trip ids every other tool takes.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "preview_edits",
+    "description": "Optionally review one ordered batch of up to 100 edits to a trip. Returns a summary and base_revision for apply_edits. Writes nothing.",
+    "inputSchema": {
+      "properties": {
+        "base_revision": {
+          "description": "apply_edits: the revision you last saw (get_trip header or preview_edits). If the trip changed\nsince (a tripmate's edit, or an earlier attempt of this very call), nothing is applied.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "edits": {
+          "description": "Edits applied in order as one atomic revision; later edits see earlier ones (max 100).",
+          "items": {
+            "additionalProperties": false,
+            "description": "One itinerary edit. Fields used per op:\nadd_place{section, place_id OR source, include_photos?, position?, text?, start_time?, end_time?};\nadd_note{section, text, position?}; add_checklist{section, items, heading?, position?};\nupdate_block{block, text?, text_mode?, start_time?, end_time?, heading? (checklist title)};\nmove_block{block, section, position?}; remove_block{block};\nadd_list{heading}; update_section{section, heading?, text?, text_mode?};\nremove_section{section} (empty lists only); rename_trip{title}; set_dates{start_date, end_date}.",
+            "properties": {
+              "block": {
+                "description": "Target item: a `b:<id>` ref from get_trip.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "end_date": {
+                "description": "set_dates: last day `YYYY-MM-DD` (inclusive).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "end_time": {
+                "description": "End time `HH:MM` (24h) for a place; requires a start time; empty string clears it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "heading": {
+                "description": "Section heading (add_list/update_section; day subheading for days) or checklist title.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "include_photos": {
+                "description": "add_place: fetch missing photo keys (default false). Existing cached/source photos are reused.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "items": {
+                "description": "add_checklist: item texts.",
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "op": {
+                "description": "The operation to perform.",
+                "enum": [
+                  "add_place",
+                  "add_note",
+                  "add_checklist",
+                  "update_block",
+                  "move_block",
+                  "remove_block",
+                  "add_list",
+                  "update_section",
+                  "remove_section",
+                  "rename_trip",
+                  "set_dates"
+                ],
+                "type": "string"
+              },
+              "place_id": {
+                "description": "add_place: real Google place_id from any trusted place tool, or use source instead. Never invent one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "position": {
+                "description": "1-based item position inside the target section (default: append at the end).",
+                "format": "uint32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "section": {
+                "description": "Target section: an `s:<id>` ref from get_trip, a day date `YYYY-MM-DD`, `day:<n>` (1-based), or a list's exact heading.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source": {
+                "additionalProperties": false,
+                "description": "add_place: reuse an existing place and its saved photos. Supply either source or place_id.\nNotes, times, reservations and attachments are not copied; supply text/times explicitly.",
+                "properties": {
+                  "block": {
+                    "description": "A `b:<id>` ref from the source trip's get_trip response.",
+                    "type": "string"
+                  },
+                  "revision": {
+                    "description": "Source revision from get_trip; rejects a changed source when supplied.",
+                    "format": "uint64",
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "trip_id": {
+                    "description": "Numeric id of the trip holding the place.",
+                    "format": "uint64",
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "trip_id",
+                  "block"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "start_date": {
+                "description": "set_dates: first day `YYYY-MM-DD`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "start_time": {
+                "description": "Start time `HH:MM` (24h) for a place; empty string clears both times.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "text": {
+                "description": "Plain-text note (add_place/add_note/update_block) or section text (update_section).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "text_mode": {
+                "description": "How `text` updates an existing note: `replace` (default) or `append` as a new line.",
+                "enum": [
+                  "replace",
+                  "append",
+                  null
+                ],
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "description": "rename_trip: new trip title.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "op"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100
+        },
+        "trip_id": {
+          "description": "Numeric trip id from list_trips.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "trip_id",
+        "edits"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "search_places",
+    "description": "Search real places (Google Places via Wanderlog), biased to a trip's destination when trip_id is given. Returns place_ids for add_place. For multiple names use search_places_batch.",
+    "inputSchema": {
+      "properties": {
+        "query": {
+          "description": "Place name or search text, e.g. \"teamLab Planets\" or \"ramen Shinjuku\".",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "trip_id": {
+          "description": "Bias results towards this trip's destination.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "search_places_batch",
+    "description": "Find 1–5 places with the same optional trip bias. Results follow input order, including repeats. Use confirmed place_ids directly in one batch of add_place edits.",
+    "inputSchema": {
+      "properties": {
+        "queries": {
+          "description": "Place names or search terms, trimmed. Up to 300 characters each.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "trip_id": {
+          "description": "Bias results towards this trip's destination.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "queries"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "connection_status",
+    "description": "Check whether the current user has saved a Wanderlog session and enabled writes. Returns no credentials.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  }
+]

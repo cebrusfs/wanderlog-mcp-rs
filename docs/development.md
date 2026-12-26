@@ -14,6 +14,12 @@ The repository is a Cargo workspace with two crates:
   or macOS Keychain. It is a binary only. Code that wants to talk to Wanderlog builds on
   `wanderlog-client`.
 
+The optional [ChatGPT Site](../sites/chatgpt/README.md) builds the client's `wasm`
+feature directly from this workspace. It shares the native search scheduler, cache
+rules, rate limits, place validation, rendering and edit planner. The Worker supplies
+HTTP, WebSockets, MCP and encrypted session storage. Native builds do not need the
+Site toolchain.
+
 The `auth` module selects the platform's `CredentialStore` and handles environment precedence,
 cookie normalization, and error messages for CLI and MCP callers. Platform adapters implement
 storage operations. The macOS adapter uses Keychain. On Linux, persistent storage is currently
@@ -38,6 +44,8 @@ mise run coverage       # unit/mock LCOV report; requires llvm-tools-preview
 mise run min-rust-check # cargo check of every target on the minimum Rust; needs network
 mise run package        # macOS packages + archive/stdio smoke checks; requires Bun and network
 mise run package-linux  # native Linux x86_64 archive + extracted stdio smoke check
+mise run package-site   # prebuilt ChatGPT Site ZIP with a placeholder manifest
+sh sites/chatgpt/check.sh # optional native, WASI and local workerd tests (see the Site README)
 ```
 
 Unit tests cover the json0 engine, the edit planner (component shapes mirror captured web-client
@@ -87,10 +95,14 @@ contain no trip keys, cookies or trip content.
 The macOS runner calls `mise run ci` and tests Keychain with a synthetic account. A separate
 job on Linux and Windows checks `wanderlog-client` on its own and fails if MCP, CLI or credential
 crates leak into its dependency tree. Packaging verifies extracted binaries over stdio without
-calling the Wanderlog API. The two package jobs upload artifacts and SHA256 checksums for seven
+calling the Wanderlog API. The package jobs upload artifacts and SHA256 checksums for seven
 days. **desktop-macos-arm64** carries the Apple Silicon `.mcpb` and OpenAI `.zip`.
 **linux-x86_64** carries the `.tar.gz` built on Ubuntu 24.04 after the Linux CLI/MCP checks pass.
-See the [macOS setup](../README.md#desktop-packages-recommended) and [Linux setup](linux.md).
+**chatgpt-site** carries the prebuilt Worker, Wasm, empty schema and setup guide. The Site
+job runs WASI and workerd tests, including a clean install from a ZIP built with synthetic
+private files present. It uses no deployment credentials and never creates a Site.
+See the [macOS setup](../README.md#desktop-packages-recommended), [Linux setup](linux.md)
+and [private Site setup](../sites/chatgpt/INSTALL.md).
 
 **Minimum Rust:** every CI job uses the latest stable Rust. `rust-version` in `Cargo.toml` is the
 oldest Rust a release supports, and CI on a release tag also runs `mise run min-rust-check` with

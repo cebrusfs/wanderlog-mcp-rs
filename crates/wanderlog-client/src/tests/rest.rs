@@ -271,7 +271,11 @@ async fn expired_cooldown_allows_one_new_request() {
     );
     {
         let mut cooldown = rest.cooldown.lock().unwrap();
-        cooldown.as_mut().unwrap().started = Instant::now() - Duration::from_secs(2);
+        assert!(
+            cooldown
+                .remaining(Instant::now() + Duration::from_secs(2))
+                .is_none()
+        );
     }
     assert_eq!(rest.current_user().await.unwrap().unwrap()["id"], 1);
     assert_eq!(server.await.unwrap().len(), 2);

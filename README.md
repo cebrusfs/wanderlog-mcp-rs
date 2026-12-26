@@ -8,7 +8,7 @@
 Connect your AI assistant to [Wanderlog](https://wanderlog.com): browse trips, find places,
 and update itineraries from a conversation. A Rust [MCP](https://modelcontextprotocol.io)
 server and CLI for Claude Code, Claude Desktop, Codex, and local Work / Codex conversations
-in the ChatGPT desktop app.
+in the ChatGPT desktop app. The optional ChatGPT Site runs the shared Rust client as WebAssembly.
 
 **Unofficial.** This uses Wanderlog's private web API, which may change without notice.
 Use it for your own trips, at human pace; automated use may be against Wanderlog's terms.
@@ -28,6 +28,20 @@ Choose the setup for your client:
 | ChatGPT desktop | [Install the local plugin package (recommended)](#desktop-packages-recommended) |
 | Claude Code / Codex CLI / IDE extension | [Install with Cargo and register the server](#cli-installation-alternative) |
 | Codex Cloud / Linux stdio | [Install the Linux package and configure a session](docs/linux.md) |
+| ChatGPT Sites (experimental) | [Set up your own private Site from a prebuilt ZIP](#private-chatgpt-site) |
+
+### Private ChatGPT Site
+
+Download `wanderlog-mcp-<version>-chatgpt-site.zip` and `SHA256SUMS` from a release that
+includes them, or use the **chatgpt-site** artifact from a successful CI run for this revision.
+For a CI download, extract the outer artifact first. Verify the inner ZIP with
+`shasum -a 256 -c SHA256SUMS --ignore-missing`.
+
+Follow [安裝說明 / Installation](sites/chatgpt/INSTALL.md) to deploy the prebuilt Worker to
+your own private ChatGPT Site. This requires Sites and MCP access. The package has an empty
+database schema and a placeholder manifest. Each person creates their own Site, encryption
+secret and login. Open its `/settings` page to connect Wanderlog. No compiler is needed.
+The `-openai.zip` below is for local desktop installation.
 
 ### Desktop packages (recommended)
 
@@ -163,15 +177,19 @@ Try asking your assistant:
 
 - “List my Wanderlog trips and show the itinerary for my Tokyo trip.”
 - “Find ramen places near this trip's destination.”
-- “Add Tokyo Tower to the second day of my Tokyo trip.”
+- “Find Tokyo Tower and Ueno Park, then preview adding both to day two. Wait for my approval.”
 - “Preview moving the museums to day three, then wait for my confirmation.”
 
-You can also browse from the terminal:
+To browse from the terminal, replace `123` with an ID from `trips`.
 
 ```sh
 wanderlog-mcp trips
-wanderlog-mcp show <trip-id>
+wanderlog-mcp show 123
+wanderlog-mcp search-batch --trip-id 123 "Tokyo Tower" "Ueno Park"
 ```
+
+Use `search-batch` (MCP tool `search_places_batch`) for up to five queries at once.
+Omit `--trip-id` to search without a destination preference.
 
 Lodging, flights, transit reservations, budget expenses, and the visited journal are read-only.
 New trips use Wanderlog's default sharing level, **friends**; change it in the app if needed.
